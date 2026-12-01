@@ -70,7 +70,7 @@
 - **Status:** Implemented (2026-10-15)
 - **Verification:** Test — a 2 × 2 × 5 exploration gives 20 rows; infeasible points
   flagged; Pareto front non-dominated.
-- **Satisfied by:** INC2-008
+- **Satisfied by:** INC2-008, INC4-003 (GEMSEO `DOEScenario`)
 
 ### REQ-MDO-008 — Optimisation from the GUI, optionally over motors and propellers
 

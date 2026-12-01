@@ -28,6 +28,12 @@ versions from git tags (setuptools-scm).
   cache started a `multiprocessing.Manager`).
 
 ### Changed
+- The exploration runs each design of experiments through a GEMSEO `DOEScenario`
+  (algorithms `LHS` and `PYDOE_FULLFACT`). The Latin hypercube gives the same points as
+  before for a given seed; the full factorial gives the same points, the first variable
+  now varying fastest. The Exploration tab shows the true number of points of a full
+  factorial. `predim_vtol.mdo.explore.samples` is replaced by `doe_settings` and
+  `design_size`.
 - The example scripts moved from `examples/mvp/` to `docs/examples/`, split between
   `usage/` (`optim_multicopter.py`, `optim_quadplane.py`) and `performance/`
   (`benchmark_aero.py`, `doe_timing.py`).

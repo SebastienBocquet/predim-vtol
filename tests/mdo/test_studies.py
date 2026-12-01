@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from gemseo import compute_doe
+from scipy.stats import qmc
 
 from predim_vtol.aircraft import Project
 from predim_vtol.api import evaluate_two_phase
 from predim_vtol.mdo import Parameter
 from predim_vtol.mdo import PresizingDiscipline
 from predim_vtol.mdo.discipline import OUTPUTS_TWO_PHASE
+from predim_vtol.mdo.explore import design_size
+from predim_vtol.mdo.explore import doe_settings
 from predim_vtol.mdo.explore import explore
 from predim_vtol.mdo.explore import pareto_mask
-from predim_vtol.mdo.explore import samples
 from predim_vtol.mdo.explore import study_from_optimisation
 from predim_vtol.mdo.optimise import optimise
+from predim_vtol.mdo.parameters import build_design_space
 from predim_vtol.mdo.parameters import expand_overrides
 from predim_vtol.mdo.studies import StudyStore
 
@@ -44,17 +48,56 @@ def test_propeller_choice_sets_id_diameter_and_pitch():
     }
 
 
-def test_doe_samples():
+def test_doe_settings():
     v = [
         BATTERY,
         Parameter("d", "propulsion_units.lift.prop_diameter_in", "float", 11.0, 13.0),
     ]
-    lhs = samples(v, "lhs", 10, seed=1)
+    algo, settings = doe_settings(v, "lhs", 10, seed=1)
+    lhs = compute_doe(build_design_space(v), algo_name=algo, **settings)
     assert lhs.shape == (10, 2)
     assert np.all(lhs[:, 0] >= 400)
     assert np.all(lhs[:, 1] <= 13)
-    assert np.array_equal(lhs, samples(v, "lhs", 10, seed=1))
-    assert samples(v, "full_factorial", 9).shape == (9, 2)
+    assert np.array_equal(
+        lhs, compute_doe(build_design_space(v), algo_name=algo, **settings)
+    )
+    # Same points as the exploration of version 0.3 (scipy.stats.qmc, seed 1).
+    unit = qmc.LatinHypercube(d=2, seed=1).random(10)
+    np.testing.assert_allclose(lhs, [400.0, 11.0] + unit * [800.0, 2.0])
+    algo, settings = doe_settings(v, "full_factorial", 9)
+    assert compute_doe(build_design_space(v), algo_name=algo, **settings).shape == (
+        9,
+        2,
+    )
+    assert doe_settings(v, "full_factorial", 20)[1] == {"levels": [4, 4]}
+    assert design_size(v, "full_factorial", 20) == 16
+    assert design_size(v, "lhs", 20) == 20
+    assert design_size([], "lhs", 20) == 1
+    with pytest.raises(ValueError, match="Unknown design"):
+        doe_settings(v, "sobol", 10)
+
+
+def test_exploration_progress_invalid_combination_and_choices_only():
+    project = Project.template("multicopter")
+    motor = project.propulsion_units["lift"].motor_id
+    calls = []
+    study = explore(
+        project,
+        [BATTERY],
+        {"propulsion_units.lift.motor_id": [motor, "no-such-motor"]},
+        method="full_factorial",
+        n_samples=3,
+        progress=lambda i, t: calls.append((i, t)),
+    )
+    assert [p["battery_mass_g"] for p in study.points] == [400.0, 800.0, 1200.0] * 2
+    assert [i for i, _ in calls] == [0, 1, 2]
+    assert {t for _, t in calls} == {6}
+    good, bad = study.points[:3], study.points[3:]
+    assert all(p["error"] == "" and "flight_time_v1" in p for p in good)
+    assert all("no-such-motor" in p["error"] and p["feasible"] == 0.0 for p in bad)
+    only = explore(project, [], {"battery.n_series": [4, 6]})
+    assert [p["battery.n_series"] for p in only.points] == [4, 6]
+    assert all(p["error"] == "" and p["flight_time_v1"] > 0 for p in only.points)
 
 
 def test_exploration_saved_and_reloaded(tmp_path):
