@@ -13,6 +13,7 @@ import streamlit as st
 from predim_vtol.aircraft import Project
 from predim_vtol.data import default_database
 from predim_vtol.data import default_propellers
+from predim_vtol.mdo.explore import design_size
 from predim_vtol.mdo.explore import explore
 from predim_vtol.mdo.explore import pareto_mask
 from predim_vtol.mdo.explore import study_from_optimisation
@@ -137,7 +138,9 @@ def render(app, checked, ranges, backend_for, table) -> None:
             n_combos = (
                 int(np.prod([len(v) for v in choices.values()])) if choices else 1
             )
-            st.caption(f"{n_combos} combination(s) × {n} points")
+            st.caption(
+                f"{n_combos} combination(s) × {design_size(variables, method, n)} points"
+            )
             if st.button("Run the exploration", type="primary"):
                 bar = st.progress(0.0, text="Starting…")
                 try:
