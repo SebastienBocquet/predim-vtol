@@ -271,7 +271,7 @@ def _compare(runs, table) -> None:
 def render(app, backend_for, table) -> None:
     """The Runs page."""
     store = RunStore()
-    st.caption(f"Folder of the runs: {store.root.resolve()} (studies folder / runs)")
+    st.caption(f"Runs: {store.describe()} (studies folder / runs)")
     opened = st.session_state.pop("runs.opened", None)
     if opened:
         st.success(

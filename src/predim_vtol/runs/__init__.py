@@ -16,6 +16,9 @@ families differing by one input, tabulates and superposes them::
 from predim_vtol.runs.collection import Families
 from predim_vtol.runs.collection import FamilyKey
 from predim_vtol.runs.collection import RunResults
+from predim_vtol.runs.database import FolderDatabase
+from predim_vtol.runs.database import MemoryDatabase
+from predim_vtol.runs.database import ResultDatabase
 from predim_vtol.runs.store import RunStore
 from predim_vtol.runs.store import StoredRun
 from predim_vtol.runs.store import load_runs
@@ -23,6 +26,9 @@ from predim_vtol.runs.store import load_runs
 __all__ = [
     "Families",
     "FamilyKey",
+    "FolderDatabase",
+    "MemoryDatabase",
+    "ResultDatabase",
     "RunResults",
     "RunStore",
     "StoredRun",

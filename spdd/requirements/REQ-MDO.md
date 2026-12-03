@@ -100,4 +100,4 @@
 - **Status:** Implemented (2026-10-15)
 - **Verification:** Test — a study saved then reloaded in a new session gives the same
   tables; metadata present.
-- **Satisfied by:** INC2-008
+- **Satisfied by:** INC2-008, INC4-004a (result databases)

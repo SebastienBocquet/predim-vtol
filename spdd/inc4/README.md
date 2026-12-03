@@ -6,7 +6,7 @@ than on the local disk. Requirement identifiers are those of the full specificat
 (`spdd/requirements/`); this folder holds the increment statements and the REASONS
 canvases.
 
-Status: **in progress** — INC4-001 and INC4-002 merged, INC4-003 implemented on its branch; INC4-004 and INC4-005 to come.
+Status: **in progress** — INC4-001 to INC4-003 merged, INC4-004a implemented on its branch; INC4-004b and INC4-005 to come.
 
 ## Review of 2026-11-18 and where it goes
 
@@ -18,7 +18,7 @@ Status: **in progress** — INC4-001 and INC4-002 merged, INC4-003 implemented o
 | Encode/decode around the GEMSEO `HDF5Cache` in `aero/cache.py` | Replaced by `joblib.Memory` (option B) | REQ-MDO-005 | INC4-002 |
 | Exploration samples and loops by hand | GEMSEO `DOEScenario`; categorical choices stay an outer loop | REQ-MDO-007 | INC4-003 |
 | Hashes of the reference data linked to the runs | Kept as is (strong test–computation link); only `prices` goes | REQ-UI-013, REQ-NFR-004 | — |
-| Results on the local disk only; deployed app shared by all visitors | `ResultDatabase` with a folder and an in-memory implementation | REQ-NFR-009 | INC4-004 |
+| Results on the local disk only; deployed app shared by all visitors | `ResultDatabase` with a folder and an in-memory implementation, then a hosted mode | REQ-UI-013, REQ-MDO-009, REQ-NFR-009 | INC4-004a, INC4-004b |
 | Runs and studies are two silos, two studies at most compared | Study points in the run collection | REQ-MDO-009, REQ-UI-014 | INC4-005 |
 
 ## Definition of done
@@ -43,18 +43,22 @@ Status: **in progress** — INC4-001 and INC4-002 merged, INC4-003 implemented o
 | INC4-001 | `refactor/gemseo-required-no-cost` | [Refactor] GEMSEO mandatory, cost and reliability removed | DoD 1–2 |
 | INC4-002 | `refactor/joblib-aero-cache` | [Refactor] aero — PredimRC cache on `joblib.Memory` | DoD 3 |
 | INC4-003 | `refactor/doe-scenario` | [Refactor] mdo — exploration through `DOEScenario` | DoD 4 |
-| INC4-004 | `feat/result-database` | [Feat] runs — `ResultDatabase`, folder and memory, hosted mode | DoD 5–6 |
+| INC4-004a | `feat/result-database` | [Feat] runs — `ResultDatabase`, folder and memory databases | DoD 5 |
+| INC4-004b | `feat/hosted-mode` | [Feat] ui — hosted mode: results and user data in the session, import and export | DoD 6 |
 | INC4-005 | `feat/unified-results` | [Feat] runs — study points in the run collection, projects | DoD 7 |
 
 ```mermaid
 flowchart LR
   A1[INC4-001 GEMSEO, no cost] --> A2[INC4-002 joblib cache]
   A1 --> A3[INC4-003 DOEScenario]
-  A1 --> A4[INC4-004 result database]
+  A1 --> A4[INC4-004a result database]
+  A4 --> A4b[INC4-004b hosted mode]
   A4 --> A5[INC4-005 unified results]
 ```
 
-One pull request per package, each from `main` once its predecessor is merged.
+One pull request per package, each from `main` once its predecessor is merged. INC4-004
+is split in two pull requests (2026-12-03): the database alone changes nothing visible,
+the hosted mode changes the GUI.
 
 ## Decisions taken (2026-11-21)
 

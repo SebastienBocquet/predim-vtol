@@ -308,7 +308,7 @@ def render(app, checked, ranges, backend_for, table) -> None:
     with tabs["Studies"]:
         store = StudyStore(Settings.load().studies_root)
         listing = store.list()
-        st.caption(f"Studies root: `{store.root.resolve()}`")
+        st.caption(f"Studies: `{store.describe()}`")
         if not listing:
             st.info("No study yet: run an exploration or an optimisation.")
         else:

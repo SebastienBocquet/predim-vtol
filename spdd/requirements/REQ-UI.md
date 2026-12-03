@@ -141,4 +141,4 @@
 - **Status:** Implemented (2026-10-26)
 - **Verification:** Test — `tests/runs` (filters, families, provenance, migration of the
   stored projects, runs stored by earlier versions) and the GUI test Save run / Runs page.
-- **Satisfied by:** INC3-007
+- **Satisfied by:** INC3-007, INC4-004a (result databases)

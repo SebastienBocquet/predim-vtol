@@ -1,7 +1,8 @@
 """Stored runs: one two-phase evaluation of a project, saved on demand (Save run).
 
-One unique dated folder per run under ``<studies root>/runs``:
-``<YYYYMMDD-HHMMSS>-<slug>/`` with ``project.yaml`` (the project evaluated, as entered),
+One unique dated record per run in a :class:`.ResultDatabase` (folders
+``<studies root>/runs/<id>`` by default, or the memory of a deployed GUI):
+``<YYYYMMDD-HHMMSS>-<slug>`` with ``project.yaml`` (the project evaluated, as entered),
 ``summary.json`` (metadata, inputs and outputs), ``result.json`` (the detailed
 ``TwoPhaseResult``, for the curves) and ``metadata.json`` (reproducibility). A run is
 written once (atomically); only its name can be changed.
@@ -15,14 +16,15 @@ longer loads, the inputs stored in ``summary.json`` are used and ``project_loada
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
-import shutil
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import Any
 
 import yaml
@@ -34,6 +36,7 @@ from predim_vtol.provenance import reproducibility_metadata
 from predim_vtol.provenance import slug
 from predim_vtol.runs.collection import PROVENANCE_PREFIX
 from predim_vtol.runs.collection import RunResults
+from predim_vtol.runs.database import FolderDatabase
 from predim_vtol.runs.operations import INPUT_PREFIX
 from predim_vtol.runs.operations import OUTPUT_PREFIX
 from predim_vtol.runs.summary import SUMMARY_VERSION
@@ -41,12 +44,21 @@ from predim_vtol.runs.summary import flatten_inputs
 from predim_vtol.runs.summary import two_phase_outputs
 from predim_vtol.runs.summary import upgrade_outputs
 
+if TYPE_CHECKING:
+    from pathlib import PurePath
+
+    from predim_vtol.runs.database import ResultDatabase
+
 LOGGER = logging.getLogger(__name__)
+
+KIND = "run"
+"""Kind of the runs in a :class:`.ResultDatabase`."""
 
 SUMMARY_FILE = "summary.json"
 
-_INPUTS_CACHE: dict[tuple[str, float, int, str], tuple[dict[str, Any], bool]] = {}
-"""Inputs recomputed from the migrated projects, by (folder, mtime, format, tool version)."""
+_INPUTS_CACHE: dict[tuple[str, str, int, str], tuple[dict[str, Any], bool]] = {}
+"""Inputs recomputed from the migrated projects, by (run, content hash of its project,
+format, tool version)."""
 
 
 @dataclass
@@ -58,7 +70,8 @@ class StoredRun:
     result: dict[str, Any]
     """``TwoPhaseResult.to_dict()``: plain data, read with ``.get`` (keys may be missing)."""
     metadata: dict[str, Any] = field(default_factory=dict)
-    path: Path | None = None
+    path: PurePath | None = None
+    """Where the run is: its folder, or its path in the layout of a memory database."""
 
     @property
     def id(self) -> str:
@@ -83,35 +96,33 @@ class StoredRun:
         return data_changes(self.metadata)
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+def _json(data: bytes) -> dict[str, Any]:
+    return json.loads(data.decode("utf-8"))
+
+
+def _json_bytes(content: Any) -> bytes:
+    return json.dumps(content, indent=2, default=str).encode("utf-8")
 
 
 def _current_inputs(
-    folder: Path, summary: dict[str, Any]
+    record_id: str, project: bytes | None, summary: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The inputs of a run from its migrated project, else the stored ones."""
     from predim_vtol import __version__  # noqa: PLC0415
     from predim_vtol.aircraft import Project  # noqa: PLC0415
     from predim_vtol.aircraft.project import FORMAT_VERSION  # noqa: PLC0415
 
-    file = folder / "project.yaml"
-    key = (
-        str(folder),
-        file.stat().st_mtime if file.is_file() else 0.0,
-        FORMAT_VERSION,
-        __version__,
-    )
+    digest = hashlib.sha256(project or b"").hexdigest()
+    key = (record_id, digest, FORMAT_VERSION, __version__)
     if key not in _INPUTS_CACHE:
         try:
-            project = Project.model_validate(
-                yaml.safe_load(file.read_text(encoding="utf-8"))
-            )
-            _INPUTS_CACHE[key] = (flatten_inputs(project.to_dict()), True)
+            project_data = yaml.safe_load((project or b"").decode("utf-8"))
+            model = Project.model_validate(project_data)
+            _INPUTS_CACHE[key] = (flatten_inputs(model.to_dict()), True)
         except Exception as error:  # ruff: ignore[blind-except]
             LOGGER.warning(
                 "The project of the run %s no longer loads (%s): its stored inputs are used.",
-                folder.name,
+                record_id,
                 error,
             )
             _INPUTS_CACHE[key] = (dict(summary.get("inputs", {})), False)
@@ -119,18 +130,34 @@ def _current_inputs(
 
 
 class RunStore:
-    """Runs under a root folder."""
+    """Runs of a database.
 
-    def __init__(self, root: str | Path | None = None) -> None:
-        """
-        Args:
-            root: The folder of the runs; ``<studies root>/runs`` by default.
-        """
-        if root is None:
-            from predim_vtol.settings import Settings  # noqa: PLC0415
+    Args:
+        root: The folder of the runs; ``<studies root>/runs`` by default. Not used with
+            ``database``.
+        database: The database of the runs.
+    """
 
-            root = Path(Settings.load().studies_root) / "runs"
-        self.root = Path(root)
+    def __init__(
+        self, root: str | Path | None = None, database: ResultDatabase | None = None
+    ) -> None:
+        if database is None:
+            if root is None:
+                from predim_vtol.settings import Settings  # noqa: PLC0415
+
+                root = Path(Settings.load().studies_root) / "runs"
+            database = FolderDatabase({KIND: root})
+        self.database = database
+
+    @property
+    def root(self) -> Path | None:
+        """The folder of the runs, if they are in folders."""
+        folders = getattr(self.database, "folders", {})
+        return folders.get(KIND)
+
+    def describe(self) -> str:
+        """Where the runs are, for the GUI."""
+        return self.database.describe(KIND)
 
     def save(
         self,
@@ -139,8 +166,8 @@ class RunStore:
         name: str = "",
         project_file: str | Path | None = None,
         seconds: float = float("nan"),
-    ) -> Path:
-        """Write a new run folder (never overwrites).
+    ) -> PurePath:
+        """Write a new run (never overwrites).
 
         Args:
             project: The ``Project`` evaluated.
@@ -150,15 +177,11 @@ class RunStore:
             seconds: The duration of the evaluation.
 
         Returns:
-            The folder of the run.
+            The location of the run (its folder), whose name is its identifier.
         """
         name = name.strip() or project.name
         metadata = reproducibility_metadata(project, seconds)
-        self.root.mkdir(parents=True, exist_ok=True)
         base = f"{datetime.now():%Y%m%d-%H%M%S}-{slug(name, 'run')}"
-        target, k = self.root / base, 2
-        while target.exists():
-            target, k = self.root / f"{base}-{k}", k + 1
         data = project.to_dict()
         summary = {
             "summary_version": SUMMARY_VERSION,
@@ -174,71 +197,62 @@ class RunStore:
             "inputs": flatten_inputs(data),
             "outputs": two_phase_outputs(project, result),
         }
-        tmp = self.root / f".{target.name}.tmp"
-        tmp.mkdir()
-        (tmp / "project.yaml").write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        record_id = self.database.write(
+            KIND,
+            base,
+            {
+                "project.yaml": yaml.safe_dump(
+                    data, sort_keys=False, allow_unicode=True
+                ).encode("utf-8"),
+                SUMMARY_FILE: _json_bytes(summary),
+                "result.json": _json_bytes(result.to_dict()),
+                "metadata.json": _json_bytes(metadata),
+            },
         )
-        for file, content in (
-            (SUMMARY_FILE, summary),
-            ("result.json", result.to_dict()),
-            ("metadata.json", metadata),
-        ):
-            (tmp / file).write_text(
-                json.dumps(content, indent=2, default=str), encoding="utf-8"
-            )
-        tmp.rename(target)
-        return target
+        return self.database.location(KIND, record_id)
 
-    def _folders(self) -> list[Path]:
-        if not self.root.is_dir():
-            return []
-        return [
-            folder
-            for folder in sorted(self.root.iterdir(), reverse=True)
-            if not folder.name.startswith(".") and (folder / SUMMARY_FILE).is_file()
-        ]
+    def _file(self, run_id: str, name: str) -> dict[str, Any]:
+        try:
+            return _json(self.database.read(KIND, run_id, name))
+        except KeyError:
+            return {}
 
     def list(self) -> list[dict[str, Any]]:
-        """The runs of the root, newest first: id, name, project, architecture, date, path."""
+        """The runs, newest first: id, name, project, architecture, date, path."""
         out = []
-        for folder in self._folders():
-            s = _read_json(folder / SUMMARY_FILE)
+        for run_id in self.database.ids(KIND):
+            s = self._file(run_id, SUMMARY_FILE)
             out.append({
-                "id": folder.name,
-                "name": s.get("run_name", folder.name),
+                "id": run_id,
+                "name": s.get("run_name", run_id),
                 "project_name": s.get("project_name", ""),
                 "architecture": s.get("architecture", ""),
                 "date": s.get("date"),
                 "feasible": s.get("feasible"),
-                "path": str(folder),
+                "path": str(self.database.location(KIND, run_id)),
             })
         return out
 
     def load(self, run_id: str) -> StoredRun:
-        folder = self.root / run_id
-        if not (folder / SUMMARY_FILE).is_file():
+        if run_id not in self.database.ids(KIND):
             raise KeyError(run_id)
         return StoredRun(
-            _read_json(folder / SUMMARY_FILE),
-            yaml.safe_load((folder / "project.yaml").read_text(encoding="utf-8")),
-            _read_json(folder / "result.json"),
-            _read_json(folder / "metadata.json"),
-            folder,
+            self._file(run_id, SUMMARY_FILE),
+            yaml.safe_load(self.database.read(KIND, run_id, "project.yaml")),
+            self._file(run_id, "result.json"),
+            self._file(run_id, "metadata.json"),
+            self.database.location(KIND, run_id),
         )
 
     def rename(self, run_id: str, name: str) -> None:
-        file = self.root / run_id / SUMMARY_FILE
-        data = _read_json(file)
+        data = self._file(run_id, SUMMARY_FILE)
         data["run_name"] = name
-        file.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        self.database.replace(KIND, run_id, SUMMARY_FILE, _json_bytes(data))
 
     def delete(self, run_id: str) -> None:
-        folder = self.root / run_id
-        if (folder / SUMMARY_FILE).is_file():
-            shutil.rmtree(folder)
+        self.database.delete(KIND, run_id)
 
-    def rerun(self, run_id: str, backend: Any = None) -> Path:
+    def rerun(self, run_id: str, backend: Any = None) -> PurePath:
         """Evaluate the project of a run again, with the current data, as a new run.
 
         Args:
@@ -246,7 +260,7 @@ class RunStore:
             backend: The PredimRC backend (quadplane); a session is opened otherwise.
 
         Returns:
-            The folder of the new run, named ``<name> (re-run)``.
+            The location of the new run, named ``<name> (re-run)``.
         """
         from time import perf_counter  # noqa: PLC0415
 
@@ -264,16 +278,18 @@ class RunStore:
             perf_counter() - start,
         )
 
-    def _row(
-        self, folder: Path, now: dict[str, str], workbooks: dict
-    ) -> dict[str, Any]:
-        summary = _read_json(folder / SUMMARY_FILE)
-        metadata = _read_json(folder / "metadata.json")
-        inputs, loadable = _current_inputs(folder, summary)
+    def _row(self, run_id: str, now: dict[str, str], workbooks: dict) -> dict[str, Any]:
+        summary = self._file(run_id, SUMMARY_FILE)
+        metadata = self._file(run_id, "metadata.json")
+        try:
+            project = self.database.read(KIND, run_id, "project.yaml")
+        except KeyError:
+            project = None
+        inputs, loadable = _current_inputs(run_id, project, summary)
         outputs = upgrade_outputs(summary.get("outputs", {}))
         row = {
-            "run_id": folder.name,
-            "run_name": summary.get("run_name", folder.name),
+            "run_id": run_id,
+            "run_name": summary.get("run_name", run_id),
             "date": summary.get("date") or metadata.get("date", ""),
             "project_name": summary.get("project_name", ""),
             "project_file": summary.get("project_file", ""),
@@ -284,7 +300,7 @@ class RunStore:
             "format_version": summary.get("format_version"),
             "project_loadable": loadable,
             "data_changed": ", ".join(data_changes(metadata, now, workbooks)),
-            "path": str(folder),
+            "path": str(self.database.location(KIND, run_id)),
         }
         for name, value in (metadata.get("data_hashes") or {}).items():
             row[f"{PROVENANCE_PREFIX}{name}"] = value
@@ -299,9 +315,9 @@ class RunStore:
         return row
 
     def collection(self) -> RunResults:
-        """All the runs of the root, as a collection (filter it with ``filter``)."""
+        """All the runs, as a collection (filter it with ``filter``)."""
         now, workbooks = data_hashes(), {}
-        rows = [self._row(folder, now, workbooks) for folder in self._folders()]
+        rows = [self._row(i, now, workbooks) for i in self.database.ids(KIND)]
         summaries = DataFrame(rows)
         if summaries.empty:
             summaries = DataFrame(
