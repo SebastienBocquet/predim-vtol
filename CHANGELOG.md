@@ -27,7 +27,16 @@ versions from git tags (setuptools-scm).
 - Scripts evaluating PredimRC no longer need `if __name__ == "__main__":` (the HDF5
   cache started a `multiprocessing.Manager`).
 
+### Added
+- Result databases (`predim_vtol.runs`): `FolderDatabase`, the folders of the studies root
+  as before, and `MemoryDatabase`, the same records in memory, imported from a folder or a
+  zip and exported as a zip with the layout of the studies root. `RunStore` and
+  `StudyStore` take a `database`; their file formats are unchanged.
+
 ### Changed
+- Runs and studies are written with LF line endings on every platform.
+  `RunStore.save`, `RunStore.rerun` and `StudyStore.save` return the location of the record
+  (its folder for a folder database).
 - The exploration runs each design of experiments through a GEMSEO `DOEScenario`
   (algorithms `LHS` and `PYDOE_FULLFACT`). The Latin hypercube gives the same points as
   before for a given seed; the full factorial gives the same points, the first variable

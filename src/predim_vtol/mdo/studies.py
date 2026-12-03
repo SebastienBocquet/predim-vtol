@@ -1,7 +1,8 @@
 """Stored studies: explorations and optimisations (INC2-008, REQ-MDO-009).
 
-One unique dated folder per study under a root chosen in the GUI (default: the current
-working directory): ``<root>/<YYYYMMDD-HHMMSS>-<kind>-<slug>/`` with ``study.yaml``
+One unique dated record per study in a :class:`.ResultDatabase` (folders of a root chosen
+in the GUI, default the current working directory, or the memory of a deployed GUI):
+``<YYYYMMDD-HHMMSS>-<kind>-<slug>`` with ``study.yaml``
 (definition, name, base project), ``points.csv`` (one row per evaluated point),
 ``summary.json`` and ``metadata.json`` (reproducibility). A study is written once
 (atomically); only its name can be changed.
@@ -10,13 +11,13 @@ working directory): ``<root>/<YYYYMMDD-HHMMSS>-<kind>-<slug>/`` with ``study.yam
 from __future__ import annotations
 
 import csv
+import io
 import json
-import shutil
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import datetime
-from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import Any
 
 import yaml
@@ -24,10 +25,19 @@ import yaml
 from predim_vtol.provenance import data_changes
 from predim_vtol.provenance import reproducibility_metadata
 from predim_vtol.provenance import slug
+from predim_vtol.runs.database import FolderDatabase
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from pathlib import PurePath
+
+    from predim_vtol.runs.database import ResultDatabase
 
 __all__ = ["Study", "StudyDefinition", "StudyStore", "reproducibility_metadata"]
 
 STUDY_FILE = "study.yaml"
+KIND = "study"
+"""Kind of the studies in a :class:`.ResultDatabase`."""
 
 
 @dataclass
@@ -62,7 +72,8 @@ class Study:
     points: list[dict[str, Any]]
     summary: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
-    path: Path | None = None
+    path: PurePath | None = None
+    """Where the study is: its folder, or its path in the layout of a memory database."""
 
     @property
     def id(self) -> str:
@@ -73,16 +84,16 @@ class Study:
         return self.definition.name
 
 
-def _write_points(path: Path, points: list[dict[str, Any]]) -> None:
+def _points_csv(points: list[dict[str, Any]]) -> bytes:
     columns = list(dict.fromkeys(k for p in points for k in p))
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
-        writer.writeheader()
-        for p in points:
-            writer.writerow({
-                k: json.dumps(v) if isinstance(v, (dict, list)) else v
-                for k, v in p.items()
-            })
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=columns)
+    writer.writeheader()
+    for p in points:
+        writer.writerow({
+            k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in p.items()
+        })
+    return stream.getvalue().encode("utf-8")
 
 
 def _parse(value: str) -> Any:
@@ -103,104 +114,108 @@ def _parse(value: str) -> Any:
     return value
 
 
-def _read_points(path: Path) -> list[dict[str, Any]]:
-    with path.open(encoding="utf-8", newline="") as stream:
-        return [
-            {k: _parse(v) for k, v in row.items()} for row in csv.DictReader(stream)
-        ]
+def _read_points(data: bytes) -> list[dict[str, Any]]:
+    stream = io.StringIO(data.decode("utf-8"), newline="")
+    return [{k: _parse(v) for k, v in row.items()} for row in csv.DictReader(stream)]
+
+
+def _json_bytes(content: Any) -> bytes:
+    return json.dumps(content, indent=2, default=str).encode("utf-8")
+
+
+def _yaml_bytes(content: Any) -> bytes:
+    return yaml.safe_dump(content, sort_keys=False, allow_unicode=True).encode("utf-8")
 
 
 class StudyStore:
-    """Studies under a root folder."""
+    """Studies of a database.
 
-    def __init__(self, root: str | Path | None = None) -> None:
-        if root is None:
-            from predim_vtol.settings import Settings  # noqa: PLC0415
+    Args:
+        root: The folder of the studies; the studies root of the settings by default.
+            Not used with ``database``.
+        database: The database of the studies.
+    """
 
-            root = Settings.load().studies_root
-        self.root = Path(root)
+    def __init__(
+        self, root: str | Path | None = None, database: ResultDatabase | None = None
+    ) -> None:
+        if database is None:
+            if root is None:
+                from predim_vtol.settings import Settings  # noqa: PLC0415
 
-    def save(self, study: Study) -> Path:
-        """Write a new study folder (never overwrites)."""
-        self.root.mkdir(parents=True, exist_ok=True)
+                root = Settings.load().studies_root
+            database = FolderDatabase({KIND: root})
+        self.database = database
+
+    @property
+    def root(self) -> Path | None:
+        """The folder of the studies, if they are in folders."""
+        return getattr(self.database, "folders", {}).get(KIND)
+
+    def describe(self) -> str:
+        """Where the studies are, for the GUI."""
+        return self.database.describe(KIND)
+
+    def save(self, study: Study) -> PurePath:
+        """Write a new study (never overwrites); sets and returns its location."""
         base = (
             f"{datetime.now():%Y%m%d-%H%M%S}-{study.definition.kind}-{slug(study.name)}"
         )
-        target, k = self.root / base, 2
-        while target.exists():
-            target, k = self.root / f"{base}-{k}", k + 1
-        tmp = self.root / f".{target.name}.tmp"
-        tmp.mkdir()
-        (tmp / STUDY_FILE).write_text(
-            yaml.safe_dump(
-                {
+        record_id = self.database.write(
+            KIND,
+            base,
+            {
+                STUDY_FILE: _yaml_bytes({
                     "definition": asdict(study.definition),
                     "base_project": study.base_project,
-                },
-                sort_keys=False,
-                allow_unicode=True,
-            ),
-            encoding="utf-8",
+                }),
+                "points.csv": _points_csv(study.points),
+                "summary.json": _json_bytes(study.summary),
+                "metadata.json": _json_bytes(study.metadata),
+            },
         )
-        _write_points(tmp / "points.csv", study.points)
-        (tmp / "summary.json").write_text(
-            json.dumps(study.summary, indent=2, default=str), encoding="utf-8"
-        )
-        (tmp / "metadata.json").write_text(
-            json.dumps(study.metadata, indent=2, default=str), encoding="utf-8"
-        )
-        tmp.rename(target)
-        study.path = target
-        return target
+        study.path = self.database.location(KIND, record_id)
+        return study.path
+
+    def _read(self, study_id: str, name: str) -> bytes:
+        return self.database.read(KIND, study_id, name)
 
     def list(self) -> list[dict[str, Any]]:
-        """The studies of the root, newest first: id, name, kind, date, points, path."""
+        """The studies, newest first: id, name, kind, date, points, path."""
         out = []
-        if not self.root.is_dir():
-            return out
-        for folder in sorted(self.root.iterdir(), reverse=True):
-            file = folder / STUDY_FILE
-            if folder.name.startswith(".") or not file.is_file():
-                continue
-            data = yaml.safe_load(file.read_text(encoding="utf-8"))
-            meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-            with (folder / "points.csv").open(encoding="utf-8") as stream:
-                n = max(0, sum(1 for _ in stream) - 1)
+        for study_id in self.database.ids(KIND):
+            data = yaml.safe_load(self._read(study_id, STUDY_FILE))
+            meta = json.loads(self._read(study_id, "metadata.json"))
+            lines = self._read(study_id, "points.csv").decode("utf-8").splitlines()
             out.append({
-                "id": folder.name,
+                "id": study_id,
                 "name": data["definition"]["name"],
                 "kind": data["definition"]["kind"],
                 "mode": data["definition"].get("mode"),
                 "date": meta.get("date"),
-                "points": n,
-                "path": str(folder),
+                "points": max(0, len(lines) - 1),
+                "path": str(self.database.location(KIND, study_id)),
             })
         return out
 
     def load(self, study_id: str) -> Study:
-        folder = self.root / study_id
-        data = yaml.safe_load((folder / STUDY_FILE).read_text(encoding="utf-8"))
+        data = yaml.safe_load(self._read(study_id, STUDY_FILE))
         return Study(
             StudyDefinition(**data["definition"]),
             data["base_project"],
-            _read_points(folder / "points.csv"),
-            json.loads((folder / "summary.json").read_text(encoding="utf-8")),
-            json.loads((folder / "metadata.json").read_text(encoding="utf-8")),
-            folder,
+            _read_points(self._read(study_id, "points.csv")),
+            json.loads(self._read(study_id, "summary.json")),
+            json.loads(self._read(study_id, "metadata.json")),
+            self.database.location(KIND, study_id),
         )
 
     def rename(self, study_id: str, name: str) -> None:
-        file = self.root / study_id / STUDY_FILE
-        data = yaml.safe_load(file.read_text(encoding="utf-8"))
+        data = yaml.safe_load(self._read(study_id, STUDY_FILE))
         data["definition"]["name"] = name
-        file.write_text(
-            yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
-        )
+        self.database.replace(KIND, study_id, STUDY_FILE, _yaml_bytes(data))
 
     def delete(self, study_id: str) -> None:
-        folder = self.root / study_id
-        if (folder / STUDY_FILE).is_file():
-            shutil.rmtree(folder)
+        self.database.delete(KIND, study_id)
 
     @staticmethod
     def data_changed(study: Study) -> bool:
