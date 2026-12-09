@@ -125,6 +125,8 @@ def test_predimrc_is_not_available_when_hosted(monkeypatch):
 
 
 def test_two_hosted_sessions_do_not_share_runs_nor_write_to_disk(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    pytest.importorskip("plotly")
     from streamlit.testing.v1 import AppTest  # noqa: PLC0415
 
     studies, home = tmp_path / "studies", tmp_path / "home"
