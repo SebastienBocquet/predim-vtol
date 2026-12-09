@@ -93,3 +93,21 @@
 - **Status:** Implemented (2026-10-18)
 - **Verification:** `tox -e check`, `tox -e py312` pass.
 - **Satisfied by:** INC3-001
+
+## Added by increment 4 (2026-12-09)
+
+### REQ-NFR-009 — The GUI can be deployed for several users
+
+- **Statement:** Deployed for several users, the GUI shall keep each visitor's runs,
+  studies, user data (motors, propellers, thrust tests, airfoils) and user templates in
+  the visitor's session, write nothing on the server, let the visitor open them from a
+  folder or a zip and download them as a zip that the installed GUI reads as a studies
+  folder, with the same data hashes.
+- **Rationale:** A shared server disk mixes the visitors' data and is emptied at each
+  restart (Streamlit Community Cloud).
+- **Priority:** Should
+- **Status:** Implemented (2026-12-09)
+- **Verification:** Test — two GUI sessions do not see each other's runs and write
+  nothing under the studies root nor the tool folder; folder → session → zip → session
+  round trip with user data; same user data hash on disk and in a session.
+- **Satisfied by:** INC4-004b

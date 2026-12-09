@@ -179,9 +179,17 @@ class MotorDatabase:
 
 
 @cache
-def default_database() -> MotorDatabase:
-    """Return the shipped and user motors (cached)."""
+def _database(user_folder: Path) -> MotorDatabase:  # noqa: ARG001  (cache key)
     return MotorDatabase.load()
+
+
+def default_database() -> MotorDatabase:
+    """Return the shipped and user motors (cached by user data folder: one per session of
+    a hosted GUI)."""
+    return _database(user_data_dir())
+
+
+default_database.cache_clear = _database.cache_clear
 
 
 def add_user_motor(raw: dict[str, Any], path: Path | None = None) -> MotorRecord:

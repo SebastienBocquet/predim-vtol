@@ -12,8 +12,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from predim_vtol.runs import RunStore
 from predim_vtol.runs.plots import FIGURES
+from predim_vtol.ui import storage
 from predim_vtol.ui.studies_view import OUTPUT_LABELS
 from predim_vtol.ui.studies_view import label
 
@@ -37,7 +37,7 @@ def save_form(app, project, two) -> None:
         disabled=saved is not None and saved[0] == app.result_key,
         help="Store this result with a copy of the project, to compare it later (Runs page).",
     ):
-        path = RunStore().save(project, two, name, app.source_path)
+        path = storage.run_store().save(project, two, name, app.source_path)
         st.session_state["runs.saved"] = (app.result_key, str(path))
         st.rerun()
     if saved is not None and saved[0] == app.result_key:
@@ -270,7 +270,7 @@ def _compare(runs, table) -> None:
 
 def render(app, backend_for, table) -> None:
     """The Runs page."""
-    store = RunStore()
+    store = storage.run_store()
     st.caption(f"Runs: {store.describe()} (studies folder / runs)")
     opened = st.session_state.pop("runs.opened", None)
     if opened:
