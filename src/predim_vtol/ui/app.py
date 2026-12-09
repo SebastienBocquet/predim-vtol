@@ -49,6 +49,7 @@ from predim_vtol.data.tests import USER_FOLDER as USER_TEST_FOLDER
 from predim_vtol.mission.power_budget import budget_rows
 from predim_vtol.mission.power_budget import power_budget
 from predim_vtol.settings import Settings
+from predim_vtol.settings import hosted
 from predim_vtol.sizing import motor_power_ranges
 from predim_vtol.ui import cg_view
 from predim_vtol.ui import cruise_view as cv
@@ -63,6 +64,7 @@ from predim_vtol.ui import positions_view
 from predim_vtol.ui import prop_sizing as ps
 from predim_vtol.ui import propulsion_charts as pc
 from predim_vtol.ui import state as ui_state
+from predim_vtol.ui import storage
 from predim_vtol.ui import test_data_view as tdv
 from predim_vtol.ui import two_phase_view as tpv
 from predim_vtol.ui import units as un
@@ -70,6 +72,8 @@ from predim_vtol.ui.help import HelpRegistry
 from predim_vtol.ui.session import backend_for
 
 st.set_page_config(page_title="Predim VTOL", layout="wide")
+# Hosted mode: this session's user data and templates, before anything reads them.
+storage.activate()
 HELP = HelpRegistry.default()
 forms.HELP = HELP.tooltip
 
@@ -129,6 +133,7 @@ with st.sidebar:
         key="page",
         horizontal=True,
     )
+    storage.hosted_sidebar()
     st.header("Project")
     upload = st.file_uploader("Open a project file", type=["yaml", "yml"])
     if upload is not None and st.session_state.get("opened") != upload.file_id:
@@ -199,7 +204,9 @@ with st.sidebar:
             except (ValueError, FileExistsError) as error:
                 st.error(str(error))
         if st.session_state.get("template.saved"):
-            st.success(f"Saved {st.session_state.pop('template.saved')}")
+            st.success(
+                f"Saved in {storage.where(st.session_state.pop('template.saved'))}"
+            )
         own = [k for k in all_templates if k.startswith(user_templates.USER)]
         if own:
             chosen = st.selectbox(
@@ -219,37 +226,38 @@ with st.sidebar:
             if c2.button("Delete", key="template.delete"):
                 user_templates.delete_user(chosen)
                 st.rerun()
-    with st.expander("Settings (studies and templates folders)"):
-        settings = Settings.load()
-        root = st.text_input(
-            "Studies root folder",
-            settings.studies_root,
-            key="settings.studies",
-            help="Explorations and optimisations are stored in dated sub-folders of this folder.",
-        )
-        templates_root = st.text_input(
-            "User templates folder",
-            settings.templates_folder,
-            key="settings.templates",
-            placeholder="~/.predim_vtol/templates",
-            help="Folder of the templates saved with 'Save as template'.",
-        )
-        cache_folder = st.text_input(
-            "PredimRC cache folder",
-            settings.predimrc_cache,
-            key="settings.predimrc_cache",
-            placeholder="~/.predim_vtol/predimrc_cache",
-            help="Folder of the PredimRC evaluations already computed: an evaluation found "
-            "there is not run again (Excel is not even started). A modified workbook starts new "
-            "entries; delete the folder to empty the cache.",
-        )
-        if st.button("Save the settings"):
-            settings.studies_root, settings.templates_folder = root, templates_root
-            settings.predimrc_cache = cache_folder
-            st.success(f"Saved {settings.save()}")
-        st.caption(
-            "The PredimRC folder is set in the first tab (winged configurations)."
-        )
+    if not hosted():  # settings file and folders of the server: not in hosted mode
+        with st.expander("Settings (studies and templates folders)"):
+            settings = Settings.load()
+            root = st.text_input(
+                "Studies root folder",
+                settings.studies_root,
+                key="settings.studies",
+                help="Explorations and optimisations are stored in dated sub-folders of this folder.",
+            )
+            templates_root = st.text_input(
+                "User templates folder",
+                settings.templates_folder,
+                key="settings.templates",
+                placeholder="~/.predim_vtol/templates",
+                help="Folder of the templates saved with 'Save as template'.",
+            )
+            cache_folder = st.text_input(
+                "PredimRC cache folder",
+                settings.predimrc_cache,
+                key="settings.predimrc_cache",
+                placeholder="~/.predim_vtol/predimrc_cache",
+                help="Folder of the PredimRC evaluations already computed: an evaluation found "
+                "there is not run again (Excel is not even started). A modified workbook starts new "
+                "entries; delete the folder to empty the cache.",
+            )
+            if st.button("Save the settings"):
+                settings.studies_root, settings.templates_folder = root, templates_root
+                settings.predimrc_cache = cache_folder
+                st.success(f"Saved {settings.save()}")
+            st.caption(
+                "The PredimRC folder is set in the first tab (winged configurations)."
+            )
 
 if page == "Model cards (MIC)":
     st.title("Model identity cards (MIC)")
@@ -350,7 +358,7 @@ with tabs[config_label]:
                 )
                 if message:
                     (st.error if blocking else st.warning)(message)
-                if requested == "predimrc":
+                if requested == "predimrc" and not hosted():
                     settings = Settings.load()
                     c1, c2 = st.columns([4, 1])
                     folder = c1.text_input(
@@ -698,7 +706,7 @@ with tabs[config_label]:
 
         with st.expander("Add a custom motor to the database"):
             st.caption(
-                f"Saved in `{user_data_dir() / USER_MOTOR_FILE}`, merged with the shipped motors "
+                f"Saved in {storage.where(user_data_dir() / USER_MOTOR_FILE)}, merged with the shipped motors "
                 "and offered in the motor lists of the propulsion unit types (untick 'Offer only "
                 "the motors in the power range' if it is outside the range). Values from the data "
                 "sheet, in its units. Only the fields marked * are used by the computations."
@@ -1356,7 +1364,7 @@ with tabs["Hover"]:
         ])
     with st.expander("Add a propeller to the database (for a test or a unit type)"):
         st.caption(
-            f"Saved in `{user_data_dir() / USER_PROPELLER_FILE}`, merged with the shipped "
+            f"Saved in {storage.where(user_data_dir() / USER_PROPELLER_FILE)}, merged with the shipped "
             "propellers. Only the fields marked * are used by the computations."
         )
         with st.form("propeller_add"):
@@ -1414,7 +1422,7 @@ with tabs["Hover"]:
             st.success(f"Propeller '{done}' added.")
     with st.expander("Add a thrust–power test (fitted by the surrogate)"):
         st.caption(
-            f"Saved in `{user_data_dir() / USER_TEST_FOLDER}`. The surrogate is fitted again on "
+            f"Saved in {storage.where(user_data_dir() / USER_TEST_FOLDER)}. The surrogate is fitted again on "
             "the shipped and user tests at the next Run, and the hover powers of this motor + "
             "propeller pair then follow the test (and those of similar pairs too). Motor or "
             "propeller missing: add it first (Configuration tab for a motor, above for a "
@@ -1754,7 +1762,10 @@ with st.sidebar:
         help="YAML file of the project being edited, reopened with 'Open a project file'. "
         "To add it to the list 'Start from a template' instead, use 'Save as template' above.",
     )
-    if st.button("Save project file", disabled=checked.project is None):
+    # Hosted mode: no file on the server, the project is downloaded.
+    if not hosted() and st.button(
+        "Save project file", disabled=checked.project is None
+    ):
         st.success(f"Saved {ui_state.save_project(data, target).resolve()}")
     if checked.project is not None:
         st.download_button(

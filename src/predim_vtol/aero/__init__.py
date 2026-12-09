@@ -27,7 +27,10 @@ BACKENDS = ("simple", "predimrc")
 def predimrc_unavailable(profile: str, folder: str | Path) -> str | None:
     """None when PredimRC can run for a profile, else the reason."""
     from predim_vtol.aero.predimrc import unavailable  # noqa: PLC0415
+    from predim_vtol.settings import hosted  # noqa: PLC0415
 
+    if hosted():
+        return "not available in the deployed application"
     return unavailable(profile, folder)
 
 

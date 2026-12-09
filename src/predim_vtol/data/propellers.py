@@ -147,9 +147,16 @@ class PropellerDatabase:
 
 
 @cache
-def default_propellers() -> PropellerDatabase:
-    """The shipped and user propellers (cached)."""
+def _propellers(user_folder: Path) -> PropellerDatabase:  # noqa: ARG001  (cache key)
     return PropellerDatabase.load()
+
+
+def default_propellers() -> PropellerDatabase:
+    """The shipped and user propellers (cached by user data folder)."""
+    return _propellers(user_data_dir())
+
+
+default_propellers.cache_clear = _propellers.cache_clear
 
 
 def add_user_propeller(

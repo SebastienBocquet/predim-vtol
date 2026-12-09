@@ -6,7 +6,7 @@ than on the local disk. Requirement identifiers are those of the full specificat
 (`spdd/requirements/`); this folder holds the increment statements and the REASONS
 canvases.
 
-Status: **in progress** — INC4-001 to INC4-003 merged, INC4-004a implemented on its branch; INC4-004b and INC4-005 to come.
+Status: **in progress** — INC4-001 to INC4-004a merged, INC4-004b implemented on its branch; INC4-005 to come.
 
 ## Review of 2026-11-18 and where it goes
 
