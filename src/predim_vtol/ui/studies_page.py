@@ -22,14 +22,13 @@ from predim_vtol.mdo.optimise import available_algorithms
 from predim_vtol.mdo.optimise import optimise
 from predim_vtol.mdo.parameters import expand_overrides
 from predim_vtol.mdo.studies import StudyStore
-from predim_vtol.settings import Settings
 from predim_vtol.ui import optimisation as opt
+from predim_vtol.ui import storage
 from predim_vtol.ui import studies_view as sv
 from predim_vtol.ui.help import HelpRegistry
 
 HELP = HelpRegistry.default()
 TABS = ["Exploration", "Optimisation", "Studies"]
-db = default_database()
 
 
 TWO_PHASE_OBJECTIVES = {
@@ -50,7 +49,7 @@ def _choices_ui(project: Project, prefix: str, gen: int, ranges) -> dict[str, li
                 unit.motor_id,
                 *(
                     next((r.candidates for r in ranges or [] if r.unit == name), None)
-                    or db.ids()
+                    or default_database().ids()
                 ),
             ])
         )
@@ -157,7 +156,7 @@ def render(app, checked, ranges, backend_for, table) -> None:
                             i / max(t, 1), text=f"Point {i + 1}/{t}"
                         ),
                     )
-                    StudyStore(Settings.load().studies_root).save(study)
+                    storage.study_store().save(study)
                     st.session_state["last_exploration"] = study
                     bar.progress(1.0, text=f"Done — saved in {study.path}")
                 except Exception as error:  # ruff: ignore[blind-except]
@@ -268,7 +267,7 @@ def render(app, checked, ranges, backend_for, table) -> None:
                         name=f"optimisation {project.name}",
                         max_sd_rel=0.05 if sd_on else None,
                     )
-                    StudyStore(Settings.load().studies_root).save(study)
+                    storage.study_store().save(study)
                     st.session_state["optimisation"] = {
                         "summary": summary,
                         "continuous": variables,
@@ -306,7 +305,7 @@ def render(app, checked, ranges, backend_for, table) -> None:
                 )
 
     with tabs["Studies"]:
-        store = StudyStore(Settings.load().studies_root)
+        store = storage.study_store()
         listing = store.list()
         st.caption(f"Studies: `{store.describe()}`")
         if not listing:

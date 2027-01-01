@@ -109,6 +109,22 @@ card MIC-AERO-SIMPLE.
 | Projects, studies, PredimRC workbooks | `Documents\predim_vtol` | the folder where you start `predim-vtol` |
 | Settings, your motors, propellers, airfoils | `%USERPROFILE%\.predim_vtol` | `~/.predim_vtol` |
 
+## Deploying the application for several users
+
+Set the environment variable `PREDIM_VTOL_HOSTED=1` on the server, then start the
+application with `streamlit run src/predim_vtol/ui/app.py` (on Streamlit Community Cloud,
+give it as a root-level secret, which Streamlit exposes as an environment variable). In
+this hosted mode:
+
+- nothing is written on the server: each visitor's runs, studies, motors, propellers,
+  thrust tests and templates stay in their browser tab, and other visitors do not see them;
+- the visitor opens a results folder or a zip and downloads everything as a zip (sidebar,
+  *Your results and data*). Extracted, the zip is a studies folder of the installed
+  application; its `user_data` and `templates` folders hold the files of
+  `~/.predim_vtol/data` and `~/.predim_vtol/templates`;
+- PredimRC (Excel) is not available: the built-in wing model is used; the settings and
+  *Save project file* are hidden (*Download YAML* remains).
+
 ## Learn more
 
 - In the application: the **Glossary** page (every quantity, its unit and source) and the

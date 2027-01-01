@@ -242,6 +242,13 @@ class TestDatabase:
 
 
 @cache
-def default_tests() -> TestDatabase:
-    """The shipped and user tests (cached)."""
+def _tests(user_folder: Path) -> TestDatabase:  # noqa: ARG001  (cache key)
     return TestDatabase.load()
+
+
+def default_tests() -> TestDatabase:
+    """The shipped and user tests (cached by user data folder)."""
+    return _tests(user_data_dir())
+
+
+default_tests.cache_clear = _tests.cache_clear

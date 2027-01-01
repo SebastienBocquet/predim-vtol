@@ -5,12 +5,18 @@ or ``$PREDIM_VTOL_SETTINGS``; environment
 variables override it: ``$PREDIMRC_PROFILES`` (PredimRC folder), ``$PREDIM_VTOL_STUDIES``
 (studies root), ``$PREDIM_VTOL_USER_DATA`` (user data folder), ``$PREDIM_VTOL_TEMPLATES`` (user
 templates folder), ``$PREDIMRC_CACHE`` (cache folder of the PredimRC evaluations).
+
+Hosted mode (``$PREDIM_VTOL_HOSTED``, a GUI deployed for several users): each session has
+folders of its own for the user data and the user templates, set by
+:func:`use_session_folders` at the start of each run of the GUI script; the settings file
+is not used.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+from contextvars import ContextVar
 from dataclasses import asdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +29,43 @@ LEGACY_HOME = ".predimrc_wrapper"
 LEGACY_SKIPPED = ("*.h5",)
 """Not copied from the legacy folder: the PredimRC cache, which a former version still
 running may be writing; it is rebuilt."""
+
+
+HOSTED_VARIABLE = "PREDIM_VTOL_HOSTED"
+"""Environment variable turning the hosted mode on (``1``, ``true``, ``yes``, ``on``)."""
+
+
+def hosted() -> bool:
+    """The GUI is deployed for several users: results and user data stay in each session."""
+    return os.environ.get(HOSTED_VARIABLE, "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+@dataclass(frozen=True)
+class SessionFolders:
+    """The folders of one session of a hosted GUI."""
+
+    user_data: Path
+    templates: Path
+
+
+_SESSION_FOLDERS: ContextVar[SessionFolders | None] = ContextVar(
+    "predim_vtol_session_folders", default=None
+)
+
+
+def use_session_folders(folders: SessionFolders | None) -> None:
+    """Use the folders of a session in the current context (thread), or none."""
+    _SESSION_FOLDERS.set(folders)
+
+
+def session_folders() -> SessionFolders | None:
+    """The folders of the session of the current context, if any."""
+    return _SESSION_FOLDERS.get()
 
 
 def home_dir() -> Path:
@@ -95,6 +138,9 @@ def predimrc_folder() -> Path:
 
 
 def templates_folder() -> Path:
-    """Folder of the user templates of the settings."""
+    """Folder of the user templates: the session one (hosted mode), else the settings one."""
+    session = session_folders()
+    if session is not None:
+        return session.templates
     folder = Settings.load().templates_folder
     return Path(folder) if folder else home_dir() / "templates"

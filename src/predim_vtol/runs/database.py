@@ -223,7 +223,8 @@ class MemoryDatabase:
         folders: dict[PurePosixPath, dict[str, bytes]] = {}
         for path, content in files:
             parts = PurePosixPath(path.replace("\\", "/"))
-            if len(parts.parts) < 2 or any(p.startswith(".") for p in parts.parts):
+            # A hidden folder below the one chosen: an interrupted write, not a record.
+            if len(parts.parts) < 2 or any(p.startswith(".") for p in parts.parts[1:]):
                 continue
             folders.setdefault(parts.parent, {})[parts.name] = content
         database = cls()

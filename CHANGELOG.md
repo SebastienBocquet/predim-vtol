@@ -28,12 +28,18 @@ versions from git tags (setuptools-scm).
   cache started a `multiprocessing.Manager`).
 
 ### Added
+- Hosted mode, for an application deployed for several users (`PREDIM_VTOL_HOSTED=1`):
+  each browser session keeps its runs, studies, user data and templates of its own and
+  writes nothing on the server; the sidebar opens a results folder or a zip and downloads
+  everything as a zip, a studies folder of the installed application. PredimRC, the
+  settings and *Save project file* are not available there.
 - Result databases (`predim_vtol.runs`): `FolderDatabase`, the folders of the studies root
   as before, and `MemoryDatabase`, the same records in memory, imported from a folder or a
   zip and exported as a zip with the layout of the studies root. `RunStore` and
   `StudyStore` take a `database`; their file formats are unchanged.
 
 ### Changed
+- The motor, propeller and thrust-test databases are cached by user data folder.
 - Runs and studies are written with LF line endings on every platform.
   `RunStore.save`, `RunStore.rerun` and `StudyStore.save` return the location of the record
   (its folder for a folder database).
